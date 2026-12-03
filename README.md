@@ -9,7 +9,7 @@ It's a single Swift file hooked into Claude Code's `Stop` hook. When a reply end
 ## Features
 
 - **Species**: dances are grouped by character (`default` Claude, `dragon` Claude, `swimming` Claude, ...). Pick one at install time and switch any time with `/dance`
-- **9 dance styles**: `bounce`, `wiggle`, `spin`, `jump`, `windmill`, `drive` (Claude rides a car across the screen), `snowman` (Claude builds a snowman in a Santa hat), `dragon` (Claude flies in a black dragon costume and breathes fire), `swim` (Claude swims in goggles, switching between freestyle, backstroke, butterfly, breaststroke and kickboard)
+- **11 dance styles**: `bounce`, `wiggle`, `spin`, `jump`, `windmill`, `drive` (Claude rides a car across the screen), `snowman` (Claude builds a snowman in a Santa hat), `dragon` (Claude flies in a black dragon costume and breathes fire), `roar` (the dragon Claude roars a pillar of fire), `xmas` (the dragon Claude in a Santa hat breathes snow to build a snowman), `swim` (Claude swims in goggles, switching between freestyle, backstroke, butterfly, breaststroke and kickboard)
 - **7 screen positions**: top, top corners, bottom, bottom corners, or center
 - **Custom speech bubble** text, or a random default phrase
 - **Adjustable duration** from 1 to 60 seconds
@@ -41,7 +41,7 @@ The install script:
       ↑↓ move · Enter select · q cancel (the highlighted species dances on screen as a preview)
      0. all (random from every species)
    ▶ 1. default claude fan art [default]: bounce, wiggle, spin, jump, windmill, drive, snowman
-     2. dragon claude fan art [dragon]: dragon
+     2. dragon claude fan art [dragon]: dragon, roar, xmas
    ```
 
 4. Adds a `Stop` hook to `settings.json` (or updates the existing one)
@@ -64,7 +64,7 @@ bash install.sh "Done!" --style drive --position bottom-right --duration 6
 | --- | --- | --- |
 | `[message]` (first argument) | Any text for the speech bubble | A random built-in phrase |
 | `--species` | `default` `dragon` `swimming` `all` | Chosen from the menu (`all` if skipped) |
-| `--style` | `bounce` `wiggle` `spin` `jump` `windmill` `drive` `snowman` `dragon` `swim` | Random every time |
+| `--style` | `bounce` `wiggle` `spin` `jump` `windmill` `drive` `snowman` `dragon` `roar` `xmas` `swim` | Random every time |
 | `--position` | `top` `top-left` `top-right` `bottom` `bottom-left` `bottom-right` `center` | `top` |
 | `--duration` | Seconds, from `1` to `60` | `10` |
 

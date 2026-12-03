@@ -1,6 +1,6 @@
 import Cocoa
 
-// 사용법: ClaudeDance [메시지] [--style bounce|wiggle|spin|jump|windmill|drive|snowman|dragon|swim] [--species 종|all] [--position top|top-left|top-right|bottom|bottom-left|bottom-right|center] [--duration 초]
+// 사용법: ClaudeDance [메시지] [--style bounce|wiggle|spin|jump|windmill|drive|snowman|dragon|roar|xmas|swim] [--species 종|all] [--position top|top-left|top-right|bottom|bottom-left|bottom-right|center] [--duration 초]
 //        ClaudeDance species [종 이름|번호|all]   ← 평소에 쓸 종을 고르거나 바꿈 (인자 없으면 미리보기 메뉴)
 //        ClaudeDance species preview [종 이름|번호|all]   ← 그 종의 춤을 잠깐 띄워봄
 // --duration 으로 지정하지 않으면 10초, 1초에서 60초 사이로 제한
@@ -13,12 +13,14 @@ let duration: Double = {
 
 enum DanceStyle: String, CaseIterable {
     case bounce, wiggle, spin, jump, windmill, drive, snowman, dragon, swim
+    // 드래곤 잠옷 Claw'd 의 다른 모션, 캐릭터는 dragon 과 같음
+    case roar, xmas
 
     // 춤마다 어느 종에 속하는지, 새 춤을 추가하면 여기서 종을 정해야 컴파일됨
     var species: Species {
         switch self {
         case .bounce, .wiggle, .spin, .jump, .windmill, .drive, .snowman: return .basic
-        case .dragon: return .dragon
+        case .dragon, .roar, .xmas: return .dragon
         case .swim: return .swimming
         }
     }
@@ -221,6 +223,10 @@ let phrases: [String] = {
         return ["오늘도 활활 불태웠용", "답변 배달 왔용", "분노의 불뿜기"]
     case .swim:
         return ["답변 건져 왔어요", "물 만난 Claude", "오늘도 완영!"]
+    case .roar:
+        return ["우와와왕", "불기둥 발사했용", "분노의 불뿜기"]
+    case .xmas:
+        return ["메리 크리스마스용", "눈사람 배달 왔용", "호호 불어 만들었용"]
     default:
         return ["답변완료", "기쁨의 댄스", "집에 가고싶은 댄스"]
     }
@@ -380,9 +386,45 @@ final class DanceView: NSView {
                 hop = CGFloat(round((sin(beat * 1.5) + 1) * 0.5) + 3) * s
                 armL = -3; armR = -3
             }
+        case .roar:
+            // 3초 주기: 볼을 부풀리며 숨 들이마시기 → 화난 얼굴로 앞으로 불기둥 → 뿌듯하게 폴짝
+            dx = -45
+            scale = 0.7
+            let ph = roarPhase
+            if ph < 0.9 {
+                // 숨을 들이마시며 뒤로 젖히고 몸이 부풂
+                let q = CGFloat(ph / 0.9)
+                tilt = 0.14 * q
+                scale = 0.7 + 0.06 * q
+                dx -= 4 * q
+            } else if ph < 2.2 {
+                // 뿜는 순간 반동으로 뒤로 밀렸다가 버팀, 내내 부들부들 떪
+                let q = CGFloat((ph - 0.9) / 1.3)
+                tilt = -0.06 + CGFloat(sin(t * 60)) * 0.025
+                dx += -8 * max(1 - q * 4, 0) + CGFloat(sin(t * 47)) * 1.5
+                armL = -4; armR = -4
+                legUp = Int(step) % 2 == 0
+            } else {
+                hop = CGFloat(round(sin((ph - 2.2) / 0.8 * .pi) * 6)) * s
+                armL = -6; armR = -6
+                legUp = hop > 0
+            }
+        case .xmas:
+            // 산타모자를 쓰고 내려앉아 입으로 눈을 뿜어 눈사람을 만들고, 다 만들면 만세하며 점프
+            dx = -52
+            scale = 0.6
+            armL = -1; armR = -1
+            if snowmanBuild < 1 {
+                hop = CGFloat(round(abs(sin(beat / 2)) * 1)) * s
+                tilt = -0.05 + sin(beat / 2) * 0.02
+            } else {
+                hop = CGFloat(round(max(sin(beat / 2), 0) * 7)) * s
+                armL = hop > 0 ? -6 : 0; armR = armL
+                legUp = hop > 0
+            }
         }
 
-        if style == .snowman { drawSnowman(ctx, cx: w / 2 + 55, progress: snowmanBuild) }
+        if style == .snowman || style == .xmas { drawSnowman(ctx, cx: w / 2 + 55, progress: snowmanBuild) }
 
         // 운전석에 앉은 Claw'd 가 차 중앙보다 조금 앞쪽에 오도록 차 위치를 잡음
         let carLeft = w / 2 + dx - 30.5 * s
@@ -410,7 +452,7 @@ final class DanceView: NSView {
         func px(_ c: Int, _ r: Int, _ cw: Int = 1, _ rh: Int = 1) { ctx.fill(cell(c, r, cw, rh)) }
 
         // 드래곤 날개와 꼬리는 몸통 뒤에 그림
-        if style == .dragon { drawDragonBack(cell, wingUp: step < 2, tailUp: Int(step) % 2 == 0) }
+        if (style.species == .dragon) { drawDragonBack(cell, wingUp: step < 2, tailUp: Int(step) % 2 == 0) }
 
         ctx.setFillColor(orange.cgColor)
         px(5, 0, 32, 23)                                    // 몸통
@@ -466,9 +508,9 @@ final class DanceView: NSView {
             }
         }
         // 드래곤은 후드를 쓰고 초록 눈을 뜸, 브레스를 쏠 때는 입을 벌림
-        if style == .dragon { drawDragonHood(cell, px, blink: blink, firing: dragonFire != nil) }
+        if (style.species == .dragon) { drawDragonHood(cell, px, face: dragonFace(blink: blink)) }
         // 눈사람 만들 때는 산타모자를 씀
-        if style == .snowman {
+        if style == .snowman || style == .xmas {
             let red = NSColor(calibratedRed: 0.84, green: 0.13, blue: 0.16, alpha: 1)
             ctx.setFillColor(red.cgColor)
             let line = NSColor(calibratedRed: 0.62, green: 0.68, blue: 0.76, alpha: 1)
@@ -486,12 +528,20 @@ final class DanceView: NSView {
             px(3, -4, 36, 4)
             px(34, -13, 6, 6)
         }
+        // 크리스마스 드래곤은 빨간 목도리를 두름
+        if style == .xmas {
+            ctx.setFillColor(NSColor(calibratedRed: 0.84, green: 0.13, blue: 0.16, alpha: 1).cgColor)
+            px(5, 15, 32, 3)
+            px(28, 18, 4, 5)
+            ctx.setFillColor(NSColor(calibratedRed: 0.2, green: 0.55, blue: 0.3, alpha: 1).cgColor)
+            px(5, 16, 32, 1)
+        }
         ctx.restoreGState()
 
         if style == .swim { drawWater(ctx, w: w, cx: w / 2 + dx, step: step, s: s) }
 
         // 눈 내림
-        if style == .snowman {
+        if style == .snowman || style == .xmas {
             for i in 0..<16 {
                 let fi = Double(i)
                 let fall = (t * (0.18 + 0.04 * Double(i % 3)) + fi * 0.137).truncatingRemainder(dividingBy: 1)
@@ -528,50 +578,45 @@ final class DanceView: NSView {
                 ctx.fillEllipse(in: CGRect(x: carLeft - 2 - p * 36 - r, y: 58 + p * 12 - r, width: r * 2, height: r * 2))
             }
         }
-        // 드래곤 불꽃 브레스, 입에서 날아가는 쪽으로 뿜음
-        // 입 근처는 하얗고 노란 불, 멀어질수록 주황·빨강으로 식으며 퍼지고 위로 살짝 피어오름
-        if style == .dragon, let p = dragonFire {
-            // 날아가는 쪽으로 뿜음
-            let dir: CGFloat = cos(t * 0.9) >= 0 ? 1 : -1
-            let mouthX = w / 2 + dx + dir * 4
-            let mouthY = pivotY + hop + (top - 14.5 * s - pivotY) * scale
-            let power = min(p * 6, 1) * min((1 - p) * 5, 1)
-            let reach = min(p * 5, 1) * 100
-            let n = 70
-            for i in (0..<n).reversed() {
-                // 불씨마다 한 번 날아갈 때 정해진 방향으로 퍼지고, 살짝 일렁임
-                let life = t * 2.4 + Double(i) / Double(n)
-                let k = CGFloat(life.truncatingRemainder(dividingBy: 1))
-                let seed = Double(i) * 78.233 + floor(life) * 12.9898
-                let jitter = CGFloat((sin(seed) * 43758.5453).truncatingRemainder(dividingBy: 1))
-                let d = 4 + k * 100
-                guard d < reach else { continue }
-                let spread = 1.5 + k * 18
-                let x = mouthX + dir * (d + CGFloat(sin(seed * 3)) * 4)
-                let y = mouthY + jitter * spread + CGFloat(sin(t * 20 + Double(i))) * 1.5 + k * k * 12
-                let size = (2 + round(k * 5)) * 1.5
-                let color: NSColor
-                switch k {
-                case ..<0.15: color = NSColor(calibratedRed: 1, green: 0.97, blue: 0.8, alpha: 1)
-                case ..<0.4: color = NSColor(calibratedRed: 1, green: 0.82, blue: 0.2, alpha: 1)
-                case ..<0.7: color = NSColor(calibratedRed: 1, green: 0.47, blue: 0.1, alpha: 1)
-                default: color = NSColor(calibratedRed: 0.82, green: 0.16, blue: 0.08, alpha: 1)
-                }
-                ctx.setFillColor(color.withAlphaComponent(power * min((1 - k) * 2.2, 1)).cgColor)
-                ctx.fill(CGRect(x: x - size / 2, y: y - size / 2, width: size, height: size))
+        // 드래곤 브레스, 모션마다 방향과 재료(불·눈)가 다름
+        if let p = breath {
+            // 입 가운데(21칸, 14.5줄)를 몸과 같은 변환으로 창 좌표로 옮김
+            let vx = (left + 21 * s - w / 2) * flip * scale, vy = (top - 14.5 * s - pivotY) * scale
+            let mouth = CGPoint(x: w / 2 + dx + vx * cos(tilt) - vy * sin(tilt),
+                                y: pivotY + hop + vx * sin(tilt) + vy * cos(tilt))
+            switch style {
+            case .dragon:
+                // 날아가는 쪽으로 뿜음
+                drawBreath(ctx, from: mouth, angle: cos(t * 0.9) >= 0 ? 0 : .pi, p: p, length: 100, snow: false)
+            case .roar:
+                // 앞으로 쭉 뻗는 굵은 불기둥
+                drawBreath(ctx, from: mouth, angle: 0.08, p: p, length: 150, snow: false, thickness: 1.6)
+            case .xmas:
+                // 오른쪽 아래 눈사람 쪽으로 눈을 뿜음
+                drawBreath(ctx, from: mouth, angle: -0.25, p: p, length: 95, snow: true)
+            default: break
             }
-            // 불을 다 뿜고 나면 입가에 검은 연기가 조금 남음
-            if p > 0.75 {
-                let q = (p - 0.75) / 0.25
-                ctx.setFillColor(NSColor(calibratedWhite: 0.35, alpha: 0.6 * (1 - q)).cgColor)
-                for i in 0..<3 {
-                    let r = 2 + q * 4 + CGFloat(i)
-                    ctx.fillEllipse(in: CGRect(x: mouthX + dir * (6 + CGFloat(i) * 6) - r, y: mouthY + 4 + q * 14 + CGFloat(i) * 3 - r, width: r * 2, height: r * 2))
+        }
+        // 포효 뒤에는 콧구멍에서 연기가 몽글몽글 올라와 양옆으로 퍼짐
+        if style == .roar && roarPhase >= 2.2 {
+            let q = CGFloat((roarPhase - 2.2) / 0.8)
+            let nose = CGPoint(x: w / 2 + dx, y: pivotY + hop + (top - 12 * s - pivotY) * scale)
+            for side: CGFloat in [-1, 1] {
+                for k in 0..<3 {
+                    let qk = min(max(q * 1.4 - CGFloat(k) * 0.2, 0), 1)
+                    guard qk > 0 else { continue }
+                    let r = 2.5 + qk * 4
+                    let rect = CGRect(x: nose.x + side * (36 + qk * 16) - r, y: nose.y - 4 + qk * 12 - r, width: r * 2, height: r * 2)
+                    ctx.setFillColor(NSColor(calibratedWhite: 0.92, alpha: 0.9 * (1 - qk)).cgColor)
+                    ctx.fillEllipse(in: rect)
+                    ctx.setStrokeColor(NSColor(calibratedWhite: 0.55, alpha: 0.7 * (1 - qk)).cgColor)
+                    ctx.setLineWidth(1)
+                    ctx.strokeEllipse(in: rect)
                 }
             }
         }
         // 반짝이
-        for i in 0..<5 where style != .drive && style != .snowman && style != .dragon && style != .swim {
+        for i in 0..<5 where ![.drive, .snowman, .swim].contains(style) && !(style.species == .dragon) {
             let ph = t * 3 + Double(i) * 1.3
             let a = (sin(ph) + 1) / 2
             let sx = w / 2 + cos(Double(i) * 1.26 + t) * 95
@@ -599,10 +644,79 @@ final class DanceView: NSView {
     let dragonWing = NSColor(calibratedRed: 0.24, green: 0.26, blue: 0.34, alpha: 1)
     let dragonLine = NSColor(calibratedRed: 0.55, green: 0.6, blue: 0.72, alpha: 1)
 
-    // 2.5초마다 1.2초 동안 불을 뿜음, 뿜는 중이면 진행도(0~1)를 돌려줌
-    var dragonFire: CGFloat? {
-        let c = t.truncatingRemainder(dividingBy: 2.5)
-        return c > 1.3 ? CGFloat((c - 1.3) / 1.2) : nil
+    // 브레스를 뿜는 중이면 진행도(0~1), 아니면 nil
+    var breath: CGFloat? {
+        switch style {
+        case .dragon:
+            // 2.5초마다 1.2초 동안
+            let c = t.truncatingRemainder(dividingBy: 2.5)
+            return c > 1.3 ? CGFloat((c - 1.3) / 1.2) : nil
+        case .roar:
+            // 포효 주기의 0.8~2.2초
+            let ph = roarPhase
+            return ph >= 0.9 && ph < 2.2 ? CGFloat((ph - 0.9) / 1.3) : nil
+        case .xmas:
+            // 눈사람 한 부분마다 한 번씩 뿜음
+            return xmasPuff.flatMap { $0.p > 0 ? $0.p : nil }
+        default:
+            return nil
+        }
+    }
+
+    // 포효 주기 안에서의 시간 (0~3초)
+    var roarPhase: Double { t.truncatingRemainder(dividingBy: 3) }
+
+    // 입에서 angle 방향으로 뿜는 픽셀 입자
+    // 불은 하얗고 노란 불이 멀어질수록 주황·빨강으로 식으며 위로 피어오르고, 끝나면 검은 연기가 남음
+    // 눈은 하얀 눈송이가 퍼지며 살짝 가라앉음, 흰 화면에서도 보이도록 하늘색 외곽선을 둠
+    func drawBreath(_ ctx: CGContext, from mouth: CGPoint, angle: CGFloat, p: CGFloat, length: CGFloat, snow: Bool, thickness: CGFloat = 1) {
+        let ux = cos(angle), uy = sin(angle)
+        let start = CGPoint(x: mouth.x + ux * 4, y: mouth.y + uy * 4)
+        let power = min(p * 6, 1) * min((1 - p) * 5, 1)
+        let reach = min(p * 5, 1) * length
+        let n = 70
+        for i in (0..<n).reversed() {
+            // 입자마다 한 번 날아갈 때 정해진 방향으로 퍼지고, 살짝 일렁임
+            let life = t * 2.4 + Double(i) / Double(n)
+            let k = CGFloat(life.truncatingRemainder(dividingBy: 1))
+            let seed = Double(i) * 78.233 + floor(life) * 12.9898
+            let jitter = CGFloat((sin(seed) * 43758.5453).truncatingRemainder(dividingBy: 1))
+            let d = k * length + CGFloat(sin(seed * 3)) * 4
+            guard d < reach else { continue }
+            let side = jitter * (1.5 + k * 18) * thickness + CGFloat(sin(t * 20 + Double(i))) * 1.5
+            let drift = snow ? -k * k * 8 : k * k * 12
+            let x = start.x + ux * d - uy * side
+            let y = start.y + uy * d + ux * side + drift
+            let alpha = power * min((1 - k) * 2.2, 1)
+            if snow {
+                let size = (2 + round(k * 3)) * 1.5
+                ctx.setFillColor(NSColor(calibratedRed: 0.6, green: 0.72, blue: 0.86, alpha: alpha).cgColor)
+                ctx.fill(CGRect(x: x - size / 2 - 1, y: y - size / 2 - 1, width: size + 2, height: size + 2))
+                ctx.setFillColor(NSColor.white.withAlphaComponent(alpha).cgColor)
+                ctx.fill(CGRect(x: x - size / 2, y: y - size / 2, width: size, height: size))
+                continue
+            }
+            let size = (2 + round(k * 5 * thickness)) * 1.5
+            let color: NSColor
+            switch k {
+            case ..<0.15: color = NSColor(calibratedRed: 1, green: 0.97, blue: 0.8, alpha: 1)
+            case ..<0.4: color = NSColor(calibratedRed: 1, green: 0.82, blue: 0.2, alpha: 1)
+            case ..<0.7: color = NSColor(calibratedRed: 1, green: 0.47, blue: 0.1, alpha: 1)
+            default: color = NSColor(calibratedRed: 0.82, green: 0.16, blue: 0.08, alpha: 1)
+            }
+            ctx.setFillColor(color.withAlphaComponent(alpha).cgColor)
+            ctx.fill(CGRect(x: x - size / 2, y: y - size / 2, width: size, height: size))
+        }
+        // 불을 다 뿜고 나면 입가에 검은 연기가 조금 남음
+        if !snow && p > 0.75 {
+            let q = (p - 0.75) / 0.25
+            ctx.setFillColor(NSColor(calibratedWhite: 0.35, alpha: 0.6 * (1 - q)).cgColor)
+            for i in 0..<3 {
+                let r = 2 + q * 4 + CGFloat(i)
+                let d = 6 + CGFloat(i) * 6
+                ctx.fillEllipse(in: CGRect(x: start.x + ux * d - r, y: start.y + uy * d + 4 + q * 14 + CGFloat(i) * 3 - r, width: r * 2, height: r * 2))
+            }
+        }
     }
 
     // 픽셀 행 목록을 외곽선 → 채움 순으로 그림, mirror 면 좌우 대칭으로 한 벌 더 그림
@@ -633,21 +747,69 @@ final class DanceView: NSView {
     }
 
     // 머리 후드와 귀, 뿔, 초록 눈
-    func drawDragonHood(_ cell: (Int, Int, Int, Int) -> CGRect, _ px: (Int, Int, Int, Int) -> Void, blink: Bool, firing: Bool) {
+    // 드래곤 표정, 포효할 때는 단계마다 바뀜
+    enum DragonFace { case normal, blink, open, puff, angry, happy }
+
+    func dragonFace(blink: Bool) -> DragonFace {
+        if style == .roar {
+            let ph = roarPhase
+            if ph < 0.9 { return .puff }
+            if ph < 2.2 { return .angry }
+            return .happy
+        }
+        if breath != nil { return .open }
+        return blink ? .blink : .normal
+    }
+
+    // 머리 후드와 귀, 뿔, 초록 눈과 표정
+    func drawDragonHood(_ cell: (Int, Int, Int, Int) -> CGRect, _ px: (Int, Int, Int, Int) -> Void, face: DragonFace) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         var hood = [(0, 5, 32), (1, 5, 32), (2, 5, 32), (3, 5, 32)]
         for r in 4...12 { hood.append((r, 5, 3)) }
         // 귀는 바깥 위로 비스듬히, 가운데는 작은 뿔 두 개
         hood += [(-1, 6, 6), (-2, 4, 5), (-3, 3, 3), (-4, 2, 2), (-1, 16, 2), (-2, 16, 1)]
         dragonRows(cell, hood, fill: dragonSkin, mirror: true)
-        ctx.setFillColor(NSColor.black.cgColor)
-        if firing { px(18, 13, 6, 3) }
-        if blink { return }
+
         let green = NSColor(calibratedRed: 0.45, green: 0.9, blue: 0.35, alpha: 1)
-        ctx.setFillColor(green.cgColor)
-        px(9, 5, 4, 6); px(29, 5, 4, 6)
-        ctx.setFillColor(NSColor.black.cgColor)
-        px(10, 6, 2, 4); px(30, 6, 2, 4)
+        let red = NSColor(calibratedRed: 0.85, green: 0.22, blue: 0.25, alpha: 1)
+        let pink = NSColor(calibratedRed: 1, green: 0.55, blue: 0.62, alpha: 1)
+        func fill(_ c: NSColor, _ rects: [(Int, Int, Int, Int)]) {
+            ctx.setFillColor(c.cgColor)
+            for r in rects { px(r.0, r.1, r.2, r.3) }
+        }
+        // 몸통에 그린 기본 눈을 지우고 표정마다 새로 그림
+        fill(orange, [(9, 5, 4, 6), (29, 5, 4, 6)])
+        switch face {
+        case .normal, .open:
+            fill(green, [(9, 5, 4, 6), (29, 5, 4, 6)])
+            fill(.black, [(10, 6, 2, 4), (30, 6, 2, 4)])
+            if face == .open { fill(.black, [(18, 13, 6, 3)]) }
+        case .blink:
+            fill(.black, [(10, 9, 2, 1), (30, 9, 2, 1)])
+        case .puff:
+            // 동그랗게 뜬 눈, 꾹 다문 입, 빵빵한 볼
+            fill(green, [(9, 5, 4, 6), (29, 5, 4, 6)])
+            fill(.black, [(10, 7, 2, 2), (30, 7, 2, 2)])
+            fill(.black, [(19, 14, 4, 1)])
+            fill(pink, [(6, 12, 5, 3), (31, 12, 5, 3)])
+        case .angry:
+            // 안쪽으로 치켜올린 눈썹 아래 가늘게 뜬 눈, 송곳니가 보이게 크게 벌린 입
+            fill(green, [(9, 7, 4, 3), (29, 7, 4, 3)])
+            fill(.black, [(10, 8, 2, 2), (30, 8, 2, 2)])
+            fill(dragonSkin, [(8, 4, 2, 1), (10, 5, 2, 1), (12, 6, 2, 1),
+                              (32, 4, 2, 1), (30, 5, 2, 1), (28, 6, 2, 1)])
+            fill(.black, [(16, 12, 10, 6)])
+            fill(.white, [(17, 12, 2, 2), (23, 12, 2, 2)])
+            fill(red, [(19, 15, 4, 2)])
+            // 후드 위에 빨간 화남 표시
+            fill(red, [(34, -6, 1, 3), (33, -5, 3, 1), (37, -4, 1, 3), (36, -3, 3, 1)])
+        case .happy:
+            // 웃는 ^ ^ 눈과 활짝 웃는 입, 발그레한 볼
+            fill(.black, [(9, 8, 1, 2), (10, 7, 2, 1), (12, 8, 1, 2),
+                          (29, 8, 1, 2), (30, 7, 2, 1), (32, 8, 1, 2)])
+            fill(.black, [(18, 13, 1, 1), (19, 14, 4, 1), (23, 13, 1, 1)])
+            fill(pink, [(7, 12, 3, 1), (32, 12, 3, 1)])
+        }
     }
 
     // 몸 아래쪽을 덮는 픽셀 물결과 팔을 저을 때 튀는 물보라, 물속에서 올라오는 공기방울
@@ -731,8 +893,30 @@ final class DanceView: NSView {
         return SwimStroke.allCases[(swimStart + i) % SwimStroke.allCases.count]
     }
 
-    // 눈사람 완성도 (0~1), 전체 시간의 70% 동안 만들고 나머지는 축하
-    var snowmanBuild: CGFloat { CGFloat(min(t / (duration * 0.7), 1)) }
+    // 눈사람 완성도 (0~1), 만드는 동안이 끝나면 나머지는 축하
+    // 손으로 만들 때는 전체 시간의 70%, 드래곤이 눈을 뿜어 만들 때는 50%
+    var snowmanBuild: CGFloat {
+        guard style == .xmas else { return CGFloat(min(t / (duration * 0.7), 1)) }
+        // 눈이 눈사람에 닿아 있는 동안에만 그 부분이 자람
+        guard let puff = xmasPuff else { return 1 }
+        let bounds = snowmanStages
+        let grow = min(max((puff.p - 0.2) / 0.7, 0), 1)
+        return bounds[puff.index] + (bounds[puff.index + 1] - bounds[puff.index]) * grow
+    }
+
+    // drawSnowman 이 아래 몸통 → 윗 몸통 → 머리 → 얼굴 순으로 그리는 구간 경계
+    let snowmanStages: [CGFloat] = [0, 0.4, 0.65, 0.85, 1]
+
+    // 크리스마스 드래곤은 전체 시간의 절반 동안 눈사람 한 부분마다 한 번씩 눈을 뿜음
+    // 각 회차의 앞 20% 는 숨 고르기, 나머지가 뿜는 시간, 다 만들면 nil
+    var xmasPuff: (index: Int, p: CGFloat)? {
+        let total = duration * 0.5
+        guard t < total else { return nil }
+        let round = total / Double(snowmanStages.count - 1)
+        let index = Int(t / round)
+        let c = t - Double(index) * round
+        return (index, CGFloat(max((c - round * 0.2) / (round * 0.8), 0)))
+    }
 
     // 눈 더미 위에 완성도에 따라 아래 몸통 → 윗 몸통 → 머리 → 얼굴·팔·목도리 순으로 그림
     func drawSnowman(_ ctx: CGContext, cx: CGFloat, progress p: CGFloat) {
