@@ -25,7 +25,7 @@ It's a single Swift file hooked into Claude Code's `Stop` hook. When a reply end
 ## Installation
 
 ```bash
-git clone https://github.com/<your-username>/claude-dance.git
+git clone https://github.com/ssyoni/claude-dance.git
 cd claude-dance
 bash install.sh
 ```
@@ -42,6 +42,7 @@ The install script:
      0. all (random from every species)
    ▶ 1. default claude fan art [default]: bounce, wiggle, spin, jump, windmill, drive, snowman
      2. dragon claude fan art [dragon]: dragon, roar, xmas
+     3. swimming claude fan art [swimming]: swim
    ```
 
 4. Adds a `Stop` hook to `settings.json` (or updates the existing one)
