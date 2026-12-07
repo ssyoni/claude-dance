@@ -15,6 +15,8 @@ enum DanceStyle: String, CaseIterable {
     case bounce, wiggle, spin, jump, windmill, drive, snowman, dragon, swim
     // 드래곤 잠옷 Claw'd 의 다른 모션, 캐릭터는 dragon 과 같음
     case roar, xmas
+    // 안전모를 쓴 블록 세계 Claw'd
+    case mine, build, torch, boom
 
     // 춤마다 어느 종에 속하는지, 새 춤을 추가하면 여기서 종을 정해야 컴파일됨
     var species: Species {
@@ -22,19 +24,21 @@ enum DanceStyle: String, CaseIterable {
         case .bounce, .wiggle, .spin, .jump, .windmill, .drive, .snowman: return .basic
         case .dragon, .roar, .xmas: return .dragon
         case .swim: return .swimming
+        case .mine, .build, .torch, .boom: return .blocky
         }
     }
 }
 
 // 종(캐릭터 분류), 새 종은 case 와 label 만 추가하면 설치 메뉴와 `species` 커맨드에 자동으로 나옴
 enum Species: String, CaseIterable {
-    case basic = "default", dragon, swimming
+    case basic = "default", dragon, swimming, blocky
 
     var label: String {
         switch self {
         case .basic: return "default claude fan art"
         case .dragon: return "dragon claude fan art"
         case .swimming: return "swimming claude fan art"
+        case .blocky: return "blocky claude fan art"
         }
     }
     var styles: [DanceStyle] { DanceStyle.allCases.filter { $0.species == self } }
@@ -227,6 +231,14 @@ let phrases: [String] = {
         return ["우와와왕", "불기둥 발사했용", "분노의 불뿜기"]
     case .xmas:
         return ["메리 크리스마스용", "눈사람 배달 왔용", "호호 불어 만들었용"]
+    case .mine:
+        return ["답변 채굴 완료", "한 블록 더 캤어요", "곡괭이질 끝"]
+    case .build:
+        return ["답변 한 채 지었어요", "블록 쌓기 완료", "튼튼하게 지었어요"]
+    case .torch:
+        return ["불 밝혔어요", "광석 찾았다!", "동굴 탐험 완료"]
+    case .boom:
+        return ["펑!", "답변이 폭발했어요", "다시 조립 완료"]
     default:
         return ["답변완료", "기쁨의 댄스", "집에 가고싶은 댄스"]
     }
@@ -422,16 +434,84 @@ final class DanceView: NSView {
                 armL = hop > 0 ? -6 : 0; armR = armL
                 legUp = hop > 0
             }
+        case .mine:
+            // 곡괭이를 치켜들었다가 오른쪽 블록을 내리침, 블록이 부서지는 동안은 숨 고르기
+            dx = -35
+            scale = 0.6
+            if let hit = mineHitPhase {
+                let strike = hit > 0.65
+                armR = strike ? 0 : -6
+                tilt = strike ? -0.1 : 0.05
+                legUp = strike
+            } else {
+                armR = -2
+                hop = CGFloat(round(abs(sin(beat)) * 2)) * s
+            }
+        case .build:
+            // 블록을 하나씩 놓아 오른쪽에 작은 집을 짓고, 다 지으면 만세하며 점프
+            dx = -62
+            scale = 0.6
+            if snowmanBuild < 1 {
+                hop = CGFloat(round(abs(sin(beat)) * 2)) * s
+                armR = step < 2 ? -4 : -1
+                legUp = Int(step) % 2 == 0
+            } else {
+                hop = CGFloat(round(max(sin(beat / 2), 0) * 7)) * s
+                armL = hop > 0 ? -6 : 0; armR = armL
+                legUp = hop > 0
+            }
+        case .torch:
+            // 어두운 동굴에서 두리번거리다 횃불을 꽂고, 밝아지면 찾아낸 광석을 들고 폴짝폴짝
+            dx = -40
+            scale = 0.6
+            let p = t / duration
+            if p < 0.2 {
+                tilt = sin(t * 3) * 0.1
+                legUp = Int(step) % 2 == 0
+            } else if p < 0.45 {
+                armR = -1
+            } else {
+                hop = CGFloat(round(max(sin(beat / 2), 0) * 5)) * s
+                armL = -6; armR = -6
+                legUp = hop > 0
+            }
+        case .boom:
+            // 하얗게 깜빡이며 부풀다가 펑 터져 블록 조각으로 흩어지고, 다시 모여 머쓱하게 돌아옴
+            let ph = boomPhase
+            scale = boomScale
+            if ph < 0.45 {
+                let q = ph / 0.45
+                scale = boomScale * (1 + CGFloat(q) * 0.15)
+                dx = CGFloat(sin(t * 60) * q) * 2
+                armL = -2; armR = -2
+            } else if ph >= 0.9 {
+                hop = CGFloat(round(sin((ph - 0.9) / 0.1 * .pi) * 3)) * s
+                armR = -3
+            }
         }
 
         if style == .snowman || style == .xmas { drawSnowman(ctx, cx: w / 2 + 55, progress: snowmanBuild) }
+        let boomHidden = style == .boom && boomPhase >= 0.45 && boomPhase < 0.9
+        switch style {
+        case .mine:
+            // 캐는 블록은 흙 → 돌 → 광석 순서, 부서지는 동안은 그리지 않음
+            if mineHitPhase != nil {
+                drawBlock(ctx, x: w / 2 + 30, y: 44, size: 30, kind: mineKind, crack: mineCracks)
+            }
+        case .build:
+            drawHouse(ctx, x: w / 2 + 18, progress: snowmanBuild)
+        case .torch:
+            drawCave(ctx, w: w)
+        default:
+            break
+        }
 
         // 운전석에 앉은 Claw'd 가 차 중앙보다 조금 앞쪽에 오도록 차 위치를 잡음
         let carLeft = w / 2 + dx - 30.5 * s
         var glass: [CGRect] = []
         if style == .drive {
             glass = drawCar(ctx, left: carLeft, bump: hop, s: s)
-        } else if style != .swim {
+        } else if style != .swim && !boomHidden {
             // 그림자
             ctx.setFillColor(NSColor.black.withAlphaComponent(0.2 - hop / 150).cgColor)
             let shadowW = (32 * s - hop) * scale
@@ -445,6 +525,8 @@ final class DanceView: NSView {
         ctx.rotate(by: tilt)
         ctx.scaleBy(x: flip * scale, y: scale)
         ctx.translateBy(x: -w / 2, y: -pivotY)
+        // 터져서 흩어진 동안은 몸을 그리지 않음
+        if boomHidden { ctx.clip(to: CGRect.zero) }
 
         func cell(_ c: Int, _ r: Int, _ cw: Int, _ rh: Int) -> CGRect {
             CGRect(x: left + CGFloat(c) * s, y: top - CGFloat(r + rh) * s, width: CGFloat(cw) * s, height: CGFloat(rh) * s)
@@ -454,7 +536,7 @@ final class DanceView: NSView {
         // 드래곤 날개와 꼬리는 몸통 뒤에 그림
         if (style.species == .dragon) { drawDragonBack(cell, wingUp: step < 2, tailUp: Int(step) % 2 == 0) }
 
-        ctx.setFillColor(orange.cgColor)
+        ctx.setFillColor((boomFlash ? NSColor.white : orange).cgColor)
         px(5, 0, 32, 23)                                    // 몸통
         // 팔
         px(0, 11 + armL, 5, 6)
@@ -536,6 +618,7 @@ final class DanceView: NSView {
             ctx.setFillColor(NSColor(calibratedRed: 0.2, green: 0.55, blue: 0.3, alpha: 1).cgColor)
             px(5, 16, 32, 1)
         }
+        if style.species == .blocky { drawBlockyGear(ctx, px, armR: armR) }
         ctx.restoreGState()
 
         if style == .swim { drawWater(ctx, w: w, cx: w / 2 + dx, step: step, s: s) }
@@ -615,8 +698,18 @@ final class DanceView: NSView {
                 }
             }
         }
+        switch style {
+        case .mine:
+            drawMineChips(ctx, cx: w / 2 + 45)
+        case .torch:
+            drawCaveLight(ctx, w: w, lamp: CGPoint(x: w / 2 + dx, y: pivotY + hop + (top + 4.5 * s - pivotY) * scale))
+        case .boom:
+            drawBoom(ctx, left: left, top: top, s: s, cx: w / 2)
+        default:
+            break
+        }
         // 반짝이
-        for i in 0..<5 where ![.drive, .snowman, .swim].contains(style) && !(style.species == .dragon) {
+        for i in 0..<5 where ![.drive, .snowman, .swim].contains(style) && ![.dragon, .blocky].contains(style.species) {
             let ph = t * 3 + Double(i) * 1.3
             let a = (sin(ph) + 1) / 2
             let sx = w / 2 + cos(Double(i) * 1.26 + t) * 95
@@ -978,6 +1071,293 @@ final class DanceView: NSView {
         ctx.fill(CGRect(x: cx - 10, y: y3 - 11, width: 20, height: 4))
         ctx.fill(CGRect(x: cx + 4, y: y3 - 20, width: 4, height: 10))
         ctx.setAlpha(1)
+    }
+
+    // 블록 세계 블록 종류
+    enum BlockKind { case dirt, stone, ore, plank, glass }
+
+    // 블록 색, shade 0 기본 · 1 어두운 얼룩 · 2 밝은 얼룩
+    func blockColor(_ kind: BlockKind, _ shade: Int) -> NSColor {
+        let rgb: [(CGFloat, CGFloat, CGFloat)]
+        switch kind {
+        case .dirt: rgb = [(0.55, 0.38, 0.24), (0.42, 0.28, 0.17), (0.64, 0.46, 0.3)]
+        case .stone, .ore: rgb = [(0.56, 0.57, 0.59), (0.45, 0.46, 0.48), (0.66, 0.67, 0.69)]
+        case .plank: rgb = [(0.74, 0.55, 0.32), (0.5, 0.34, 0.18), (0.66, 0.48, 0.27)]
+        case .glass: rgb = [(0.6, 0.82, 0.95), (0.85, 0.93, 1), (1, 1, 1)]
+        }
+        let c = rgb[shade]
+        return NSColor(calibratedRed: c.0, green: c.1, blue: c.2, alpha: 1)
+    }
+
+    // 8×8 픽셀 블록, (x, y) 는 왼쪽 아래, crack 은 금 간 정도(0~4)
+    func drawBlock(_ ctx: CGContext, x: CGFloat, y: CGFloat, size: CGFloat, kind: BlockKind, crack: Int = 0, alpha: CGFloat = 1) {
+        let u = size / 8
+        func dot(_ i: Int, _ j: Int, _ color: NSColor) {
+            ctx.setFillColor(color.withAlphaComponent(color.alphaComponent * alpha).cgColor)
+            ctx.fill(CGRect(x: x + CGFloat(i) * u, y: y + CGFloat(7 - j) * u, width: u, height: u))
+        }
+        // 광석 알갱이 자리, j * 8 + i
+        let oreDots: Set<Int> = [9, 10, 17, 21, 22, 29, 42, 43, 51, 54]
+        for j in 0..<8 {
+            for i in 0..<8 {
+                let n = (i * 7 + j * 13 + i * j * 3) % 5
+                var shade = n == 0 ? 1 : (n == 1 ? 2 : 0)
+                if kind == .plank {
+                    // 가로 판자 이음새와 엇갈린 세로 이음새
+                    shade = j % 4 == 3 || i == (j < 4 ? 2 : 6) ? 1 : (n == 0 ? 2 : 0)
+                } else if kind == .glass {
+                    // 테두리와 비스듬한 반사광
+                    shade = i == 0 || i == 7 || j == 0 || j == 7 ? 1 : (j < 5 && (i == j + 1 || i == j + 2) ? 2 : 0)
+                }
+                var color = blockColor(kind, shade)
+                if kind == .glass && shade == 0 { color = color.withAlphaComponent(0.45) }
+                if kind == .ore && oreDots.contains(j * 8 + i) {
+                    color = (i + j) % 2 == 0 ? NSColor(calibratedRed: 1, green: 0.78, blue: 0.3, alpha: 1) : orange
+                }
+                dot(i, j, color)
+            }
+        }
+        // 금은 가운데에서 바깥으로 번짐
+        let cracks: [[(Int, Int)]] = [[(3, 3), (4, 4)], [(2, 2), (5, 4), (4, 5)],
+                                      [(1, 1), (6, 5), (3, 6), (5, 1)], [(2, 4), (6, 3), (1, 6), (4, 1), (6, 6)]]
+        for level in cracks.prefix(crack) {
+            for (i, j) in level { dot(i, j, NSColor(calibratedWhite: 0.1, alpha: 0.8)) }
+        }
+        // 흰 화면에서도 보이도록 어두운 테두리
+        ctx.setStrokeColor(NSColor(calibratedWhite: 0.1, alpha: 0.5 * alpha).cgColor)
+        ctx.setLineWidth(1)
+        ctx.stroke(CGRect(x: x, y: y, width: size, height: size).insetBy(dx: 0.5, dy: 0.5))
+    }
+
+    // 블록 세계 소품: 안전모, 곡괭이, 집 지을 때 손에 든 블록, 찾아낸 광석, 터진 뒤의 그을음
+    func drawBlockyGear(_ ctx: CGContext, _ px: (Int, Int, Int, Int) -> Void, armR: Int) {
+        func fill(_ c: NSColor, _ rects: [(Int, Int, Int, Int)]) {
+            ctx.setFillColor(c.cgColor)
+            for r in rects { px(r.0, r.1, r.2, r.3) }
+        }
+        let wood = blockColor(.plank, 1), woodLight = blockColor(.plank, 0)
+        let gold = NSColor(calibratedRed: 1, green: 0.78, blue: 0.3, alpha: 1)
+        let goldLine = NSColor(calibratedRed: 0.6, green: 0.42, blue: 0.05, alpha: 1)
+        // 노란 안전모와 헤드램프, 흰 화면에서도 보이도록 진한 테두리를 둠
+        fill(goldLine, [(9, -9, 24, 2), (7, -7, 28, 5), (3, -2, 36, 3)])
+        fill(NSColor(calibratedRed: 1, green: 0.8, blue: 0.15, alpha: 1), [(10, -8, 22, 2), (8, -6, 26, 4), (4, -1, 34, 1)])
+        fill(NSColor(calibratedRed: 1, green: 0.97, blue: 0.75, alpha: 1), [(19, -6, 4, 3)])
+        switch style {
+        case .mine:
+            let iron = NSColor(calibratedRed: 0.7, green: 0.72, blue: 0.78, alpha: 1)
+            let ironLine = NSColor(calibratedRed: 0.3, green: 0.32, blue: 0.38, alpha: 1)
+            if armR == 0 {
+                // 내리친 자세: 손에서 오른쪽 아래로 뻗은 자루 끝에 곡괭이 머리
+                fill(wood, (0..<9).map { (41 + $0 * 2, 13 + $0, 2, 2) })
+                fill(ironLine, (-4...4).map { (59 - $0, 21 + $0 * 2, 3, 3) })
+                fill(iron, (-4...4).map { (60 - $0, 22 + $0 * 2, 2, 2) })
+            } else {
+                // 치켜든 자세: 손에서 머리 위로 넘어간 자루 끝에 곡괭이 머리
+                fill(wood, (0..<8).map { (39 - $0, 4 - $0 * 2, 2, 2) })
+                fill(ironLine, (-4...4).map { (31 + $0 * 2, -12 - $0, 3, 3) })
+                fill(iron, (-4...4).map { (32 + $0 * 2, -11 - $0, 2, 2) })
+            }
+        case .build where snowmanBuild < 1:
+            // 다음에 놓을 나무 블록을 오른손에 듦
+            fill(wood, [(37, 4 + armR, 8, 8)])
+            fill(woodLight, [(38, 5 + armR, 6, 6)])
+        case .torch where t / duration >= 0.45:
+            // 찾아낸 광석을 오른손으로 치켜듦
+            fill(goldLine, [(36, -3, 7, 7)])
+            fill(gold, [(37, -2, 5, 5)])
+            fill(orange, [(39, 0, 3, 2)])
+            fill(.white, [(38, -1, 1, 1)])
+        case .boom where boomPhase >= 0.9:
+            // 그을음, 발그레한 볼, 식은땀
+            fill(NSColor(calibratedWhite: 0.25, alpha: 1), [(8, 2, 3, 2), (26, 3, 4, 2), (14, 18, 3, 2), (31, 19, 2, 2)])
+            fill(NSColor(calibratedRed: 1, green: 0.6, blue: 0.6, alpha: 1), [(7, 12, 3, 2), (32, 12, 3, 2)])
+            fill(NSColor(calibratedRed: 0.55, green: 0.8, blue: 1, alpha: 1), [(38, 2, 2, 2), (38, 4, 3, 2)])
+        default:
+            break
+        }
+    }
+
+    // 채굴: 4번 내리치고(한 번 0.55초) 0.45초 동안 부서짐
+    let mineHit = 0.55
+    var mineCycle: Double { mineHit * 4 + 0.45 }
+    // 이번 내리치기의 진행도(0~1), 블록이 부서지는 중이면 nil
+    var mineHitPhase: Double? {
+        let c = t.truncatingRemainder(dividingBy: mineCycle)
+        return c < mineHit * 4 ? c.truncatingRemainder(dividingBy: mineHit) / mineHit : nil
+    }
+    // 흙 → 돌 → 광석 순서로 캠
+    var mineKind: BlockKind { [.dirt, .stone, .ore][Int(t / mineCycle) % 3] }
+    // 곡괭이가 닿을 때마다 금이 하나씩 늘어남
+    var mineCracks: Int {
+        let c = t.truncatingRemainder(dividingBy: mineCycle)
+        return min(Int(c / mineHit) + (c.truncatingRemainder(dividingBy: mineHit) / mineHit > 0.7 ? 1 : 0), 4)
+    }
+
+    // 곡괭이가 닿을 때 튀는 부스러기, 다 부서지면 조각이 사방으로 튀어 떨어짐
+    func drawMineChips(_ ctx: CGContext, cx: CGFloat) {
+        let colors = [blockColor(mineKind, 0), blockColor(mineKind, 1), mineKind == .ore ? orange : blockColor(mineKind, 2)]
+        if let hit = mineHitPhase {
+            guard hit > 0.7 else { return }
+            let q = CGFloat((hit - 0.7) / 0.3)
+            for i in 0..<5 {
+                let a = 1.9 + CGFloat(i) * 0.45
+                let r = 4 + q * 18
+                ctx.setFillColor(colors[i % 3].withAlphaComponent(1 - q).cgColor)
+                ctx.fill(CGRect(x: cx - 16 + cos(a) * r, y: 62 + sin(a) * r - q * q * 10, width: 3, height: 3))
+            }
+        } else {
+            let q = CGFloat((t.truncatingRemainder(dividingBy: mineCycle) - mineHit * 4) / 0.45)
+            for i in 0..<12 {
+                let fi = CGFloat(i)
+                let vx = cos(fi * 2.4) * 50, vy = 40 + abs(sin(fi * 1.7)) * 60
+                ctx.setFillColor(colors[i % 3].withAlphaComponent(1 - q * q).cgColor)
+                ctx.fill(CGRect(x: cx - 2.5 + vx * q, y: 56 + vy * q - 160 * q * q, width: 5, height: 5))
+            }
+        }
+    }
+
+    // 집 짓기: 아래 줄 돌 → 가운데 줄 나무판·유리창 → 윗줄 나무판 → 지붕 순서로 한 칸씩 내려앉음
+    func drawHouse(_ ctx: CGContext, x: CGFloat, progress p: CGFloat) {
+        let size: CGFloat = 18
+        let blocks: [(Int, Int, BlockKind)] = [(0, 0, .stone), (1, 0, .stone), (2, 0, .stone),
+                                               (0, 1, .plank), (1, 1, .glass), (2, 1, .plank),
+                                               (0, 2, .plank), (1, 2, .plank), (2, 2, .plank), (1, 3, .plank)]
+        let placed = p * CGFloat(blocks.count)
+        for (k, b) in blocks.enumerated() where CGFloat(k) < placed {
+            let f = min(placed - CGFloat(k), 1)
+            let drop = (1 - f) * (1 - f) * 30
+            drawBlock(ctx, x: x + CGFloat(b.0) * size, y: 44 + CGFloat(b.1) * size + drop, size: size, kind: b.2, alpha: min(f * 3, 1))
+        }
+    }
+
+    // 동굴 영역
+    let caveRect = CGRect(x: 8, y: 22, width: 244, height: 134)
+    var caveShape: CGPath { CGPath(roundedRect: caveRect, cornerWidth: 16, cornerHeight: 16, transform: nil) }
+    // 횃불을 꽂은 뒤 빛이 퍼지는 진행도, 전체의 20~45%
+    var torchLight: CGFloat { CGFloat(min(max((t / duration - 0.2) / 0.25, 0), 1)) }
+
+    // 동굴 벽과 바닥 돌, 벽에 박힌 광석, 꽂아 둔 횃불
+    func drawCave(_ ctx: CGContext, w: CGFloat) {
+        ctx.saveGState()
+        ctx.addPath(caveShape)
+        ctx.clip()
+        ctx.setFillColor(NSColor(calibratedRed: 0.24, green: 0.23, blue: 0.25, alpha: 0.96).cgColor)
+        ctx.fill(caveRect)
+        ctx.setFillColor(NSColor(calibratedWhite: 0.15, alpha: 0.6).cgColor)
+        for i in 0..<14 {
+            let fi = CGFloat(i)
+            ctx.fill(CGRect(x: 12 + (fi * 67).truncatingRemainder(dividingBy: 236), y: 50 + (fi * 41).truncatingRemainder(dividingBy: 100), width: 6, height: 6))
+        }
+        for i in 0..<12 { drawBlock(ctx, x: caveRect.minX + CGFloat(i) * 22, y: 22, size: 22, kind: .stone) }
+        drawBlock(ctx, x: 22, y: 76, size: 22, kind: .ore)
+        drawBlock(ctx, x: 188, y: 104, size: 22, kind: .stone)
+        drawBlock(ctx, x: 210, y: 104, size: 22, kind: .ore)
+        ctx.restoreGState()
+        guard t / duration >= 0.2 else { return }
+        // 나무 막대 위에서 일렁이는 불꽃
+        let tx = w / 2 + 12, flick = CGFloat(Int(t * 10) % 2)
+        ctx.setFillColor(blockColor(.plank, 1).cgColor)
+        ctx.fill(CGRect(x: tx - 1.5, y: 44, width: 3, height: 15))
+        ctx.setFillColor(NSColor(calibratedRed: 1, green: 0.55, blue: 0.1, alpha: 1).cgColor)
+        ctx.fill(CGRect(x: tx - 3, y: 59, width: 6, height: 5 + flick))
+        ctx.setFillColor(NSColor(calibratedRed: 1, green: 0.9, blue: 0.4, alpha: 1).cgColor)
+        ctx.fill(CGRect(x: tx - 1.5, y: 60, width: 3, height: 3 + flick))
+    }
+
+    // 동굴 어둠, 헤드램프 주변과 횃불 빛이 닿는 곳만 밝고, 다 밝아지면 광석이 반짝임
+    func drawCaveLight(_ ctx: CGContext, w: CGFloat, lamp: CGPoint) {
+        ctx.saveGState()
+        ctx.addPath(caveShape)
+        ctx.clip()
+        ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+        ctx.setFillColor(NSColor(calibratedWhite: 0, alpha: 0.85).cgColor)
+        ctx.fill(caveRect)
+        // 어둠을 빛 모양으로 지움
+        ctx.setBlendMode(.destinationOut)
+        let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                  colors: [NSColor.white.cgColor, NSColor.white.withAlphaComponent(0).cgColor] as CFArray,
+                                  locations: [0, 1])!
+        for (c, r) in [(lamp, CGFloat(34)), (CGPoint(x: w / 2 + 12, y: 62), torchLight * 150 * (1 + 0.03 * CGFloat(sin(t * 20))))] where r > 0 {
+            ctx.drawRadialGradient(gradient, startCenter: c, startRadius: 0, endCenter: c, endRadius: r, options: [])
+        }
+        ctx.endTransparencyLayer()
+        ctx.restoreGState()
+        guard torchLight >= 1 else { return }
+        for (i, p) in [CGPoint(x: 33, y: 87), CGPoint(x: 221, y: 115)].enumerated() {
+            let a = (sin(t * 4 + Double(i) * 2) + 1) / 2
+            NSAttributedString(string: "✦", attributes: [
+                .font: NSFont.systemFont(ofSize: 8 + 6 * a),
+                .foregroundColor: NSColor(calibratedRed: 1, green: 0.9, blue: 0.5, alpha: 0.5 + 0.5 * a)
+            ]).draw(at: CGPoint(x: p.x + 6, y: p.y + 4))
+        }
+    }
+
+    // 폭발은 안전모까지 창 안에 들어오도록 조금 작게 그림
+    let boomScale: CGFloat = 0.75
+    // 폭발 주기(최대 5초)와 그 안에서의 진행도(0~1)
+    var boomLength: Double { min(5, duration) }
+    var boomPhase: Double { t.truncatingRemainder(dividingBy: boomLength) / boomLength }
+    // 터지기 전 깜빡임, 갈수록 빨라짐
+    var boomFlash: Bool {
+        guard style == .boom, boomPhase < 0.45 else { return false }
+        let q = boomPhase / 0.45
+        return Int(q * q * 24) % 2 == 1
+    }
+
+    // 몸이 블록 조각으로 흩어져 떨어졌다가 다시 모이고, 터지는 순간에는 섬광과 연기
+    func drawBoom(_ ctx: CGContext, left: CGFloat, top: CGFloat, s: CGFloat, cx: CGFloat) {
+        let ph = boomPhase
+        guard ph >= 0.45 && ph < 0.9 else { return }
+        let since = CGFloat((ph - 0.45) * boomLength)
+        let fly = CGFloat((min(ph, 0.75) - 0.45) * boomLength)
+        let back = CGFloat(ph < 0.75 ? 0 : (ph - 0.75) / 0.15)
+        let ease = back * back * (3 - 2 * back)
+        let g: CGFloat = 260, size = 4 * s * boomScale
+        var k = 0
+        for r in stride(from: 0, to: 23, by: 4) {
+            for c in stride(from: 5, to: 37, by: 4) {
+                // 몸과 같은 크기로 줄인 자리에서 출발
+                let x0 = cx + (left + CGFloat(c) * s - cx) * boomScale
+                let y0 = 52 + (top - CGFloat(r + 4) * s - 52) * boomScale
+                let seed = CGFloat(k) * 1.37
+                let vx = (x0 + size / 2 - cx) * 2 + sin(seed * 3.1) * 30
+                let vy = 60 + abs(sin(seed * 2.3)) * 90
+                // 땅에 닿으면 그 자리에 멈춤, 조각마다 높이를 달리해 쌓인 것처럼 보이게 함
+                let ground = 44 + CGFloat(k % 3) * size * 0.6
+                let land = (vy + sqrt(vy * vy + 2 * g * max(y0 - ground, 0))) / g
+                let tt = min(fly, land)
+                var x = min(max(x0 + vx * tt, 0), 260 - size)
+                var y = max(y0 + vy * tt - g * tt * tt / 2, ground)
+                x += (x0 - x) * ease
+                y += (y0 - y) * ease
+                let piece = CGRect(x: x, y: y, width: size, height: size)
+                ctx.setFillColor((k % 5 == 0 ? NSColor(calibratedRed: 0.45, green: 0.25, blue: 0.2, alpha: 1) : orange).cgColor)
+                ctx.fill(piece)
+                ctx.setStrokeColor(NSColor(calibratedRed: 0.5, green: 0.25, blue: 0.17, alpha: 0.8).cgColor)
+                ctx.setLineWidth(1)
+                ctx.stroke(piece.insetBy(dx: 0.5, dy: 0.5))
+                k += 1
+            }
+        }
+        // 연기는 사방으로 퍼지며 옅어짐
+        if since < 1.2 {
+            let q = since / 1.2
+            for i in 0..<8 {
+                let a = CGFloat(i) / 8 * 2 * .pi
+                let rr = 6 + q * 14
+                let rect = CGRect(x: cx + cos(a) * (20 + q * 45) - rr, y: 100 + sin(a) * (14 + q * 30) + q * 15 - rr, width: rr * 2, height: rr * 2)
+                ctx.setFillColor(NSColor(calibratedWhite: 0.88, alpha: 0.85 * (1 - q)).cgColor)
+                ctx.fillEllipse(in: rect)
+                ctx.setStrokeColor(NSColor(calibratedWhite: 0.55, alpha: 0.7 * (1 - q)).cgColor)
+                ctx.strokeEllipse(in: rect)
+            }
+        }
+        // 터지는 순간의 섬광
+        if since < 0.25 {
+            let q = since / 0.25, r = 20 + q * 70
+            ctx.setFillColor(NSColor(calibratedRed: 1, green: 0.97, blue: 0.8, alpha: 0.9 * (1 - q)).cgColor)
+            ctx.fillEllipse(in: CGRect(x: cx - r, y: 100 - r, width: r * 2, height: r * 2))
+        }
     }
 
     // 회색 스파크 차량을 그리고 Claw'd 가 보일 유리창 영역을 돌려줌
