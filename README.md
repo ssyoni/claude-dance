@@ -13,6 +13,7 @@ It's a single Swift file hooked into Claude Code's `Stop` hook. When a reply end
 - **7 screen positions**: top, top corners, bottom, bottom corners, or center
 - **Custom speech bubble** text, or a random default phrase
 - **Adjustable duration** from 1 to 60 seconds
+- **Settings window**: pick every option above with a preview button, via `/dance settings`
 - **Stays out of the way**: no Dock icon, no focus stealing, clicks go through the window, and it shows on every Space and over full-screen apps
 - **Lightweight**: no dependencies, one Swift file, built locally with `swiftc`
 
@@ -68,7 +69,7 @@ bash install.sh "Done!" --style drive --position bottom-right --duration 6
 | `--position` | `top` `top-left` `top-right` `bottom` `bottom-left` `bottom-right` `center` | `top` |
 | `--duration` | Seconds, from `1` to `60` | `10` |
 
-To change the options, run `install.sh` again with the new ones. It rebuilds the binary and replaces the hook. Run it with no options to go back to the defaults.
+To change the options, run `install.sh` again with the new ones. It rebuilds the binary and replaces the hook. Run it with no options to go back to the defaults. Or use the [settings window](#settings-window), which needs no reinstall.
 
 ## Switching species
 
@@ -78,6 +79,12 @@ The species is saved in `~/.claude/claude-dance/species`, not in the hook, so a 
 - In a terminal: `~/.claude/claude-dance/ClaudeDance species` opens the preview menu, `... species preview <name>` plays one, or pass the name/number directly to switch
 
 `--style` in the hook pins a single dance and overrides the species.
+
+## Settings window
+
+Run `/dance settings` in Claude Code, or `~/.claude/claude-dance/ClaudeDance settings` in a terminal, to open a small window. It lets you pick the species, style, position, duration and speech bubble text. **Preview** plays the dance with the current picks, and **Save** applies them from the next reply without restarting Claude Code.
+
+The picks are saved in `~/.claude/claude-dance/options` (and the species in `species`). Options passed to `install.sh` are saved in the hook and take priority over the window, so install with no options if you want to manage everything from the window.
 
 You can also run the binary directly to try a style:
 

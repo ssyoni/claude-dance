@@ -3,6 +3,7 @@
 # 사용법: ClaudeDance.swift 와 같은 폴더에서 `bash install.sh [메시지] [--species 종] [--style 춤] [--position 위치] [--duration 초]`
 #   --species 를 주지 않고 터미널에서 실행하면 어떤 종을 쓸지 메뉴로 물어봅니다.
 #   종은 설치 후에도 `/dance` (Claude Code) 나 `~/.claude/claude-dance/ClaudeDance species` 로 바꿀 수 있습니다.
+#   다른 옵션도 `/dance settings` 나 `~/.claude/claude-dance/ClaudeDance settings` 창에서 바꿀 수 있습니다. 훅에 준 옵션이 우선합니다.
 #   옵션을 주면 답변이 끝날 때마다 그 옵션으로 춤춥니다.
 #   이미 설치한 상태에서 다시 실행하면 새로 빌드하고, 훅 옵션도 이번에 준 옵션으로 바꿉니다.
 #   옵션 없이 실행하면 기본값(무작위 춤, 위쪽 가운데, 10초)으로 되돌립니다.
@@ -165,14 +166,14 @@ else
   mkdir -p "$CLAUDE_DIR/commands"
   cat > "$COMMAND_FILE" <<EOF
 ---
-description: List, preview or switch the claude-dance species. e.g. /dance dragon, /dance preview dragon, /dance all
-argument-hint: "[preview] [name | number | all]"
+description: List, preview or switch the claude-dance species, or open the settings window. e.g. /dance dragon, /dance preview dragon, /dance settings
+argument-hint: "[preview] [name | number | all] | settings"
 allowed-tools: Bash($DEST_DIR/ClaudeDance species:*)
 ---
 !\`$DEST_DIR/ClaudeDance species \$ARGUMENTS\`
 
 Above is the output of the claude-dance species command. Relay it to the user in one or two lines.
-If it only listed the species, tell them \`/dance <number|name>\` switches and \`/dance preview <number|name>\` plays the dance on screen. Do not use any other tools.
+If it only listed the species, tell them \`/dance <number|name>\` switches, \`/dance preview <number|name>\` plays the dance on screen and \`/dance settings\` opens a window for the other options. Do not use any other tools.
 EOF
   echo "✅ Installed the /dance command: $COMMAND_FILE"
 fi
@@ -182,3 +183,4 @@ echo "💃 Playing a preview!"
 nohup "$DEST_DIR/ClaudeDance" "$@" >/dev/null 2>&1 &
 echo "🎉 Done. Restart Claude Code and Claude will dance at the end of every reply."
 echo "   Switch species: /dance in Claude Code, or $DEST_DIR/ClaudeDance species in a terminal"
+echo "   Other options: /dance settings in Claude Code, or $DEST_DIR/ClaudeDance settings in a terminal"
