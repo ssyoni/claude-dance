@@ -1147,7 +1147,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 final class SettingsController: NSObject, NSApplicationDelegate {
     var window: NSWindow!
     let speciesChoices: [Species?] = [nil] + Species.allCases
-    let styleChoices: [DanceStyle?] = [nil] + DanceStyle.allCases
+    // 고른 종의 춤만 보여 줌, 맨 앞은 무작위
+    var styleChoices: [DanceStyle?] = []
     let speciesPopup = NSPopUpButton(), stylePopup = NSPopUpButton(), positionPopup = NSPopUpButton()
     let durationSlider = NSSlider(value: 10, minValue: 1, maxValue: 60, target: nil, action: nil)
     let durationLabel = NSTextField(labelWithString: "")
@@ -1178,8 +1179,14 @@ final class SettingsController: NSObject, NSApplicationDelegate {
         let current = readOptions()
         speciesPopup.addItems(withTitles: speciesChoices.map { $0?.label ?? "all (random from every species)" })
         speciesPopup.selectItem(at: speciesChoices.firstIndex(of: savedSpecies()) ?? 0)
-        stylePopup.addItems(withTitles: styleChoices.map { $0.map { "\($0.rawValue) (\($0.species.rawValue))" } ?? "random from the species" })
-        stylePopup.selectItem(at: styleChoices.firstIndex(of: current["style"].flatMap(DanceStyle.init)) ?? 0)
+        // 저장한 춤이 저장한 종에 없으면 춤이 우선하므로 춤의 종을 보여 줌
+        let savedStyle = current["style"].flatMap(DanceStyle.init)
+        if let style = savedStyle, let sp = pickedSpecies, style.species != sp {
+            speciesPopup.selectItem(at: speciesChoices.firstIndex(of: style.species) ?? 0)
+        }
+        speciesPopup.target = self
+        speciesPopup.action = #selector(speciesChanged)
+        reloadStyles(selecting: savedStyle)
         positionPopup.addItems(withTitles: DancePosition.allCases.map(\.rawValue))
         positionPopup.selectItem(at: DancePosition.allCases.firstIndex(of: current["position"].flatMap(DancePosition.init) ?? .top) ?? 0)
         durationSlider.doubleValue = current["duration"].flatMap(Double.init).map { min(max($0.rounded(), 1), 60) } ?? 10
@@ -1233,6 +1240,22 @@ final class SettingsController: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
+
+    // 종이 바뀌면 춤 목록을 다시 채우고, 고른 춤이 새 종에 없으면 무작위로 돌림
+    @objc func speciesChanged() {
+        reloadStyles(selecting: pickedStyle)
+    }
+
+    func reloadStyles(selecting style: DanceStyle?) {
+        let styles = pickedSpecies?.styles ?? DanceStyle.allCases
+        styleChoices = [nil] + styles
+        stylePopup.removeAllItems()
+        stylePopup.addItems(withTitles: styleChoices.map { choice in
+            guard let choice = choice else { return "random from the species" }
+            return pickedSpecies == nil ? "\(choice.rawValue) (\(choice.species.rawValue))" : choice.rawValue
+        })
+        stylePopup.selectItem(at: styleChoices.firstIndex(of: style) ?? 0)
+    }
 
     @objc func durationChanged() {
         durationSlider.doubleValue = durationSlider.doubleValue.rounded()
