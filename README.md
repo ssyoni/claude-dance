@@ -8,8 +8,8 @@ It's a single Swift file hooked into Claude Code's `Stop` hook. When a reply end
 
 ## Features
 
-- **Species**: dances are grouped by character (`default` Claude, `dragon` Claude, `swimming` Claude, ...). Pick one at install time and switch any time with `/dance`
-- **11 dance styles**: `bounce`, `wiggle`, `spin`, `jump`, `windmill`, `drive` (Claude rides a car across the screen), `snowman` (Claude builds a snowman in a Santa hat), `dragon` (Claude flies in a black dragon costume and breathes fire), `roar` (the dragon Claude roars a pillar of fire), `xmas` (the dragon Claude in a Santa hat breathes snow to build a snowman), `swim` (Claude swims in goggles, switching between freestyle, backstroke, butterfly, breaststroke and kickboard)
+- **Species**: dances are grouped by character (`default` Claude, `dragon` Claude, `swimming` Claude, `blocky` Claude, ...). Pick one at install time and switch any time with `/dance`
+- **15 dance styles**: `bounce`, `wiggle`, `spin`, `jump`, `windmill`, `drive` (Claude rides a car across the screen), `snowman` (Claude builds a snowman in a Santa hat), `dragon` (Claude flies in a black dragon costume and breathes fire), `roar` (the dragon Claude roars a pillar of fire), `xmas` (the dragon Claude in a Santa hat breathes snow to build a snowman), `swim` (Claude swims in goggles, switching between freestyle, backstroke, butterfly, breaststroke and kickboard), `mine` (Claude in a hard hat breaks blocks with a pickaxe), `build` (the blocky Claude stacks blocks into a little house), `torch` (the blocky Claude lights up a dark cave and finds ore), `boom` (the blocky Claude flashes, bursts into blocks and pulls itself back together)
 - **7 screen positions**: top, top corners, bottom, bottom corners, or center
 - **Custom speech bubble** text, or a random default phrase
 - **Adjustable duration** from 1 to 60 seconds
@@ -63,8 +63,8 @@ bash install.sh "Done!" --style drive --position bottom-right --duration 6
 | Option | Values | Default |
 | --- | --- | --- |
 | `[message]` (first argument) | Any text for the speech bubble | A random built-in phrase |
-| `--species` | `default` `dragon` `swimming` `all` | Chosen from the menu (`all` if skipped) |
-| `--style` | `bounce` `wiggle` `spin` `jump` `windmill` `drive` `snowman` `dragon` `roar` `xmas` `swim` | Random every time |
+| `--species` | `default` `dragon` `swimming` `blocky` `all` | Chosen from the menu (`all` if skipped) |
+| `--style` | `bounce` `wiggle` `spin` `jump` `windmill` `drive` `snowman` `dragon` `roar` `xmas` `swim` `mine` `build` `torch` `boom` | Random every time |
 | `--position` | `top` `top-left` `top-right` `bottom` `bottom-left` `bottom-right` `center` | `top` |
 | `--duration` | Seconds, from `1` to `60` | `10` |
 
