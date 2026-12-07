@@ -3,13 +3,33 @@ import Cocoa
 // 사용법: ClaudeDance [메시지] [--style bounce|wiggle|spin|jump|windmill|drive|snowman|dragon|roar|xmas|swim] [--species 종|all] [--position top|top-left|top-right|bottom|bottom-left|bottom-right|center] [--duration 초]
 //        ClaudeDance species [종 이름|번호|all]   ← 평소에 쓸 종을 고르거나 바꿈 (인자 없으면 미리보기 메뉴)
 //        ClaudeDance species preview [종 이름|번호|all]   ← 그 종의 춤을 잠깐 띄워봄
-// --duration 으로 지정하지 않으면 10초, 1초에서 60초 사이로 제한
-let duration: Double = {
-    if let i = CommandLine.arguments.firstIndex(of: "--duration"),
-       i + 1 < CommandLine.arguments.count,
-       let d = Double(CommandLine.arguments[i + 1]) { return min(max(d, 1), 60) }
-    return 10
-}()
+//        ClaudeDance settings   ← 옵션을 고르는 창 (/dance settings 로도 열림)
+// 명령줄 옵션이 설정 창에서 저장한 옵션보다 우선, --no-saved 를 주면 저장한 옵션을 무시
+
+// 설정은 실행 파일 옆에 저장: species(종), options(설정 창에서 고른 옵션)
+let configDir = (Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])).deletingLastPathComponent()
+let speciesFile = configDir.appendingPathComponent("species")
+let optionsFile = configDir.appendingPathComponent("options")
+// 한 줄에 `이름=값`
+func readOptions() -> [String: String] {
+    guard let raw = try? String(contentsOf: optionsFile, encoding: .utf8) else { return [:] }
+    var options: [String: String] = [:]
+    for line in raw.split(separator: "\n") {
+        guard let eq = line.firstIndex(of: "=") else { continue }
+        options[String(line[..<eq])] = String(line[line.index(after: eq)...])
+    }
+    return options
+}
+let saved = CommandLine.arguments.contains("--no-saved") ? [:] : readOptions()
+// `--이름 값` 이 있으면 그 값, 없으면 저장한 값
+func option(_ name: String) -> String? {
+    let args = CommandLine.arguments
+    if let i = args.firstIndex(of: "--" + name), i + 1 < args.count { return args[i + 1] }
+    return saved[name]
+}
+
+// 지정하지 않으면 10초, 1초에서 60초 사이로 제한
+let duration: Double = option("duration").flatMap(Double.init).map { min(max($0, 1), 60) } ?? 10
 
 enum DanceStyle: String, CaseIterable {
     case bounce, wiggle, spin, jump, windmill, drive, snowman, dragon, swim
@@ -40,9 +60,11 @@ enum Species: String, CaseIterable {
     var styles: [DanceStyle] { DanceStyle.allCases.filter { $0.species == self } }
 }
 
-// 고른 종은 실행 파일 옆 species 파일에 저장, 훅을 건드리지 않으므로 재시작 없이 바로 적용됨
-let speciesFile = (Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0]))
-    .deletingLastPathComponent().appendingPathComponent("species")
+// 고른 종은 species 파일에 저장, 훅을 건드리지 않으므로 재시작 없이 바로 적용됨
+func saveSpecies(_ sp: Species?) throws {
+    try FileManager.default.createDirectory(at: configDir, withIntermediateDirectories: true)
+    try ((sp?.rawValue ?? "all") + "\n").write(to: speciesFile, atomically: true, encoding: .utf8)
+}
 // 저장된 종, 없거나 all 이면 nil (모든 종에서 무작위)
 func savedSpecies() -> Species? {
     guard let raw = try? String(contentsOf: speciesFile, encoding: .utf8) else { return nil }
@@ -94,6 +116,18 @@ if CommandLine.arguments.count > 1, CommandLine.arguments[1] == "species" {
     }
 
     let args = Array(CommandLine.arguments.dropFirst(2))
+    // `species settings`: /dance settings 용, 설정 창을 따로 띄우고 바로 끝냄
+    if args.first == "settings" {
+        let p = Process()
+        p.executableURL = Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])
+        p.arguments = ["settings"]
+        p.standardInput = FileHandle.nullDevice
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        try? p.run()
+        print("⚙️  Opened the claude-dance settings window.")
+        exit(0)
+    }
     // `species preview [선택]`: 6초 동안 미리보기만 띄움, 선택이 없으면 현재 종
     if args.first == "preview" {
         var target = current
@@ -114,7 +148,7 @@ if CommandLine.arguments.count > 1, CommandLine.arguments[1] == "species" {
         // 터미널이 아니면(예: /dance 커맨드) 메뉴만 보여줌
         guard isatty(0) != 0, isatty(1) != 0 else {
             printMenu()
-            print("To switch: ClaudeDance species <number|name>  ·  To preview: ClaudeDance species preview <number|name>")
+            print("To switch: ClaudeDance species <number|name>  ·  To preview: ClaudeDance species preview <number|name>  ·  Other options: ClaudeDance settings")
             exit(0)
         }
         // 화살표로 고르는 메뉴, 커서가 간 종의 춤을 화면에 바로 띄움
@@ -191,8 +225,7 @@ if CommandLine.arguments.count > 1, CommandLine.arguments[1] == "species" {
 
     let sp = choices[picked]
     do {
-        try FileManager.default.createDirectory(at: speciesFile.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try ((sp?.rawValue ?? "all") + "\n").write(to: speciesFile, atomically: true, encoding: .utf8)
+        try saveSpecies(sp)
     } catch {
         print("❌ Could not save: \(speciesFile.path) (\(error.localizedDescription))")
         exit(1)
@@ -201,8 +234,8 @@ if CommandLine.arguments.count > 1, CommandLine.arguments[1] == "species" {
     exit(0)
 }
 
-// --style 로 지정하지 않으면 종 안에서 매번 무작위
-// 종은 --species 로 주거나, 없으면 저장된 종을 씀
+// 춤을 고정하지 않으면 종 안에서 매번 무작위
+// 우선순위: --style, --species, 저장한 춤, 저장한 종
 let style: DanceStyle = {
     let args = CommandLine.arguments
     if let i = args.firstIndex(of: "--style"), i + 1 < args.count,
@@ -210,6 +243,8 @@ let style: DanceStyle = {
     let species: Species?
     if let i = args.firstIndex(of: "--species"), i + 1 < args.count {
         species = Species(rawValue: args[i + 1])
+    } else if let s = saved["style"].flatMap(DanceStyle.init) {
+        return s
     } else {
         species = savedSpecies()
     }
@@ -231,7 +266,12 @@ let phrases: [String] = {
         return ["답변완료", "기쁨의 댄스", "집에 가고싶은 댄스"]
     }
 }()
-let message = CommandLine.arguments.count > 1 && !CommandLine.arguments[1].hasPrefix("--") ? CommandLine.arguments[1] : phrases.randomElement()!
+let message: String = {
+    let args = CommandLine.arguments
+    if args.count > 1, !args[1].hasPrefix("--") { return args[1] }
+    if let m = saved["message"], !m.isEmpty { return m }
+    return phrases.randomElement()!
+}()
 
 // 수영 영법, 무작위 영법에서 시작해 순서대로 바꿔 가며 헤엄침
 enum SwimStroke: CaseIterable {
@@ -250,18 +290,13 @@ let swimStart = Int.random(in: 0..<SwimStroke.allCases.count)
 // 10초면 3종, 15초 이상이면 5종을 모두 보여줌
 let swimCount = min(SwimStroke.allCases.count, max(3, Int(duration / 3)))
 
-enum DancePosition: String {
+enum DancePosition: String, CaseIterable {
     case top, topLeft = "top-left", topRight = "top-right"
     case bottom, bottomLeft = "bottom-left", bottomRight = "bottom-right"
     case center
 }
-// --position 으로 지정하지 않으면 화면 위쪽 가운데
-let position: DancePosition = {
-    if let i = CommandLine.arguments.firstIndex(of: "--position"),
-       i + 1 < CommandLine.arguments.count,
-       let p = DancePosition(rawValue: CommandLine.arguments[i + 1]) { return p }
-    return .top
-}()
+// 지정하지 않으면 화면 위쪽 가운데
+let position = option("position").flatMap(DancePosition.init) ?? .top
 
 final class DanceView: NSView {
     var t: Double = 0
@@ -1108,6 +1143,139 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+// `ClaudeDance settings`: 옵션을 고르는 창, 저장하면 다음 답변부터 적용됨
+final class SettingsController: NSObject, NSApplicationDelegate {
+    var window: NSWindow!
+    let speciesChoices: [Species?] = [nil] + Species.allCases
+    let styleChoices: [DanceStyle?] = [nil] + DanceStyle.allCases
+    let speciesPopup = NSPopUpButton(), stylePopup = NSPopUpButton(), positionPopup = NSPopUpButton()
+    let durationSlider = NSSlider(value: 10, minValue: 1, maxValue: 60, target: nil, action: nil)
+    let durationLabel = NSTextField(labelWithString: "")
+    let messageField = NSTextField(string: "")
+    var previewProcess: Process?
+
+    var pickedSpecies: Species? { speciesChoices[speciesPopup.indexOfSelectedItem] }
+    var pickedStyle: DanceStyle? { styleChoices[stylePopup.indexOfSelectedItem] }
+    var pickedPosition: DancePosition { DancePosition.allCases[positionPopup.indexOfSelectedItem] }
+    var pickedMessage: String {
+        messageField.stringValue.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+    }
+
+    func applicationDidFinishLaunching(_ n: Notification) {
+        // Cmd+C·V·Q 가 동작하도록 메뉴를 둠
+        let menu = NSMenu(), appItem = NSMenuItem(), editItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
+        appItem.submenu = NSMenu()
+        appItem.submenu?.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        editItem.submenu = NSMenu(title: "Edit")
+        for (title, action, key) in [("Undo", "undo:", "z"), ("Cut", "cut:", "x"), ("Copy", "copy:", "c"),
+                                     ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a")] {
+            editItem.submenu?.addItem(withTitle: title, action: Selector(action), keyEquivalent: key)
+        }
+        menu.addItem(appItem)
+        menu.addItem(editItem)
+        NSApp.mainMenu = menu
+
+        let current = readOptions()
+        speciesPopup.addItems(withTitles: speciesChoices.map { $0?.label ?? "all (random from every species)" })
+        speciesPopup.selectItem(at: speciesChoices.firstIndex(of: savedSpecies()) ?? 0)
+        stylePopup.addItems(withTitles: styleChoices.map { $0.map { "\($0.rawValue) (\($0.species.rawValue))" } ?? "random from the species" })
+        stylePopup.selectItem(at: styleChoices.firstIndex(of: current["style"].flatMap(DanceStyle.init)) ?? 0)
+        positionPopup.addItems(withTitles: DancePosition.allCases.map(\.rawValue))
+        positionPopup.selectItem(at: DancePosition.allCases.firstIndex(of: current["position"].flatMap(DancePosition.init) ?? .top) ?? 0)
+        durationSlider.doubleValue = current["duration"].flatMap(Double.init).map { min(max($0.rounded(), 1), 60) } ?? 10
+        durationSlider.target = self
+        durationSlider.action = #selector(durationChanged)
+        durationChanged()
+        messageField.stringValue = current["message"] ?? ""
+        messageField.placeholderString = "A random built-in phrase"
+        messageField.widthAnchor.constraint(equalToConstant: 280).isActive = true
+
+        let durationRow = NSStackView(views: [durationSlider, durationLabel])
+        durationLabel.widthAnchor.constraint(equalToConstant: 32).isActive = true
+        let grid = NSGridView(views: [
+            [NSTextField(labelWithString: "Species"), speciesPopup],
+            [NSTextField(labelWithString: "Style"), stylePopup],
+            [NSTextField(labelWithString: "Position"), positionPopup],
+            [NSTextField(labelWithString: "Duration"), durationRow],
+            [NSTextField(labelWithString: "Message"), messageField],
+        ])
+        grid.column(at: 0).xPlacement = .trailing
+        grid.rowAlignment = .firstBaseline
+        grid.rowSpacing = 10
+
+        let note = NSTextField(wrappingLabelWithString: "Options passed to install.sh are saved in the hook and take priority over these settings.")
+        note.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        note.textColor = .secondaryLabelColor
+        note.preferredMaxLayoutWidth = 360
+
+        let previewButton = NSButton(title: "Preview", target: self, action: #selector(preview))
+        let cancelButton = NSButton(title: "Cancel", target: NSApp, action: #selector(NSApplication.terminate(_:)))
+        cancelButton.keyEquivalent = "\u{1B}"
+        let saveButton = NSButton(title: "Save", target: self, action: #selector(save))
+        saveButton.keyEquivalent = "\r"
+        let buttons = NSStackView(views: [previewButton, NSView(), cancelButton, saveButton])
+
+        let stack = NSStackView(views: [grid, note, buttons])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 16
+        stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
+        // 같은 스택에 들어간 뒤에야 서로 제약을 걸 수 있음
+        buttons.widthAnchor.constraint(equalTo: grid.widthAnchor).isActive = true
+
+        window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.title = "claude-dance settings"
+        window.contentView = stack
+        window.setContentSize(stack.fittingSize)
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
+
+    @objc func durationChanged() {
+        durationSlider.doubleValue = durationSlider.doubleValue.rounded()
+        durationLabel.stringValue = "\(Int(durationSlider.doubleValue))s"
+    }
+
+    // 저장하지 않은 지금 고른 값으로 춤을 띄움
+    @objc func preview() {
+        previewProcess?.terminate()
+        var args = pickedMessage.isEmpty ? [] : [pickedMessage]
+        args += ["--no-saved", "--species", pickedSpecies?.rawValue ?? "all", "--position", pickedPosition.rawValue,
+                 "--duration", "\(Int(durationSlider.doubleValue))"]
+        if let style = pickedStyle { args += ["--style", style.rawValue] }
+        let p = Process()
+        p.executableURL = Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])
+        p.arguments = args
+        try? p.run()
+        previewProcess = p
+    }
+
+    @objc func save() {
+        var lines = ["position=\(pickedPosition.rawValue)", "duration=\(Int(durationSlider.doubleValue))"]
+        if let style = pickedStyle { lines.append("style=\(style.rawValue)") }
+        if !pickedMessage.isEmpty { lines.append("message=\(pickedMessage)") }
+        do {
+            try saveSpecies(pickedSpecies)
+            try (lines.joined(separator: "\n") + "\n").write(to: optionsFile, atomically: true, encoding: .utf8)
+        } catch {
+            NSAlert(error: error).runModal()
+            return
+        }
+        NSApp.terminate(nil)
+    }
+}
+
+if CommandLine.arguments.count > 1, CommandLine.arguments[1] == "settings" {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.regular)
+    let settings = SettingsController()
+    app.delegate = settings
+    app.run()
+    exit(0)
+}
 if let i = CommandLine.arguments.firstIndex(of: "--snapshot") {
     let v = DanceView(frame: NSRect(x: 0, y: 0, width: 260, height: 160))
     let path = CommandLine.arguments[i + 1]
